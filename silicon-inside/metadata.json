@@ -1,0 +1,6 @@
+{
+  "name": "Silicon Inside",
+  "description": "Interactive 3D semiconductor explorer for electronics students with physics calculations and Gemini AI explanations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

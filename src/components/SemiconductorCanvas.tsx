@@ -281,7 +281,8 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
     if (component === 'bjt') {
       conductionGlow = Math.min(1.0, bjtOutputs.ic / 12.0);
     } else if (component === 'diode') {
-      conductionGlow = Math.min(1.0, Math.abs(diodeOutputs.current) / 100.0);
+      // Same floating-unit trap as the carrier speed: scale the glow off true amperes.
+      conductionGlow = Math.min(1.0, Math.abs(diodeOutputs.currentAmps) / 0.1);
     } else {
       conductionGlow = Math.min(1.0, mosfetOutputs.id / 15.0);
     }
@@ -552,8 +553,9 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
       group.add(gateMesh);
 
       // Dynamic Inversion Channel
-      if (mosfetOutputs.channelThickness > 0.02) {
-        const chanHeight = mosfetOutputs.channelThickness;
+      if (mosfetOutputs.channelWidthFactor > 0.02) {
+        // Inversion layer is thin; map the 0..1 strength factor onto a visible thickness.
+        const chanHeight = 0.02 + mosfetOutputs.channelWidthFactor * 0.1;
         const chanGeo = new THREE.BoxGeometry(1.2, chanHeight, subDepth * 0.95);
         const chanMat = new THREE.MeshStandardMaterial({
           color: 0x3dd6c4,
@@ -592,12 +594,21 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
 
       const dummy = new THREE.Object3D();
 
+      // ponytail: modulo wrap, not snap-to-edge. Snapping puts every overshooting particle at the
+      // exact same x, so within a few frames the cloud collapses into a single moving sheet.
+      const wrap = (x: number, limit: number) => (((x + limit) % (2 * limit)) + 2 * limit) % (2 * limit) - limit;
+
       // Electron motion
       let eSpeed = 0.02;
       if (component === 'bjt') {
         eSpeed = 0.005 + (bjtOutputs.ic / 15.0) * 0.04;
       } else if (component === 'diode') {
-        eSpeed = diodeOutputs.operatingRegion === 'Forward Bias' ? 0.01 + (diodeOutputs.current / 100.0) * 0.04 : 0.002;
+        // diodeOutputs.current is a display value whose unit floats (pA -> uA -> mA), so it
+        // cannot be scaled directly. Use true amperes on a log scale: current spans 1e-12..0.5 A.
+        const decades = (Math.log10(Math.max(1e-12, Math.abs(diodeOutputs.currentAmps))) + 12) / 12;
+        eSpeed = diodeOutputs.operatingRegion === 'Forward Bias'
+          ? 0.004 + Math.min(1, Math.max(0, decades)) * 0.05
+          : 0.002;
       } else {
         eSpeed = 0.005 + (mosfetOutputs.id / 15.0) * 0.04;
       }
@@ -610,21 +621,21 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
           if (p.isBaseRecombination && p.x > -0.1 && p.x < 0.1) {
             p.y += (Math.random() - 0.5) * 0.02;
           }
-          if (p.x > 1.2) p.x = -1.2;
+          p.x = wrap(p.x, 1.2);
         } else if (component === 'diode') {
           if (diodeOutputs.operatingRegion === 'Forward Bias') {
             p.x += eSpeed;
-            if (p.x > 1.2) p.x = -1.2;
+            p.x = wrap(p.x, 1.2);
           } else {
             p.x += (Math.random() - 0.5) * 0.003;
             p.y += (Math.random() - 0.5) * 0.003;
           }
         } else {
           // MOSFET: flow through channel under oxide
-          if (mosfetOutputs.channelThickness > 0.02) {
+          if (mosfetOutputs.channelWidthFactor > 0.02) {
             p.x += eSpeed;
             p.y = -0.02 - Math.random() * 0.05;
-            if (p.x > 1.1) p.x = -1.1;
+            p.x = wrap(p.x, 1.1);
           } else {
             p.x += (Math.random() - 0.5) * 0.002;
           }
@@ -641,12 +652,10 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
         const p = hData[i];
 
         if (component === 'bjt') {
-          p.x -= eSpeed * 0.6;
-          if (p.x < -1.2) p.x = 1.2;
+          p.x = wrap(p.x - eSpeed * 0.6, 1.2);
         } else if (component === 'diode') {
           if (diodeOutputs.operatingRegion === 'Forward Bias') {
-            p.x -= eSpeed * 0.6;
-            if (p.x < -1.2) p.x = 1.2;
+            p.x = wrap(p.x - eSpeed * 0.6, 1.2);
           } else {
             p.x += (Math.random() - 0.5) * 0.003;
             p.y += (Math.random() - 0.5) * 0.003;

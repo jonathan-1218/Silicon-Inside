@@ -139,6 +139,7 @@ export function computeDiode(params: DiodeParameters): DiodeOutputs {
   return {
     current: currentDisplay,
     currentUnit,
+    currentAmps: currentAmperes,
     vt,
     power,
     depletionWidthFactor,

@@ -30,8 +30,9 @@ export interface BJTOutputs {
 }
 
 export interface DiodeOutputs {
-  current: number; // milliamperes (mA) or microamperes (uA)
+  current: number; // display value, scaled to currentUnit — not comparable across units
   currentUnit: 'mA' | 'µA' | 'pA';
+  currentAmps: number; // true current in amperes, for any math that must compare magnitudes
   vt: number; // thermal voltage in millivolts (mV)
   power: number; // milliwatts (mW)
   depletionWidthFactor: number; // for 3D visual scaling

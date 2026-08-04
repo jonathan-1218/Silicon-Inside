@@ -20,6 +20,11 @@ interface CanvasProps {
 
 const CARRIER_COUNT = 300;
 
+// Diode current spans ~1e-12 A (leakage) to 0.5 A (clamped forward), so anything visual driven
+// by it has to be log-scaled or the whole useful range collapses to "off". Returns 0..1.
+const diodeDrive = (amps: number) =>
+  Math.min(1, Math.max(0, (Math.log10(Math.max(1e-12, Math.abs(amps))) + 12) / 12));
+
 export const SemiconductorCanvas: React.FC<CanvasProps> = ({
   component,
   bjtOutputs,
@@ -281,8 +286,7 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
     if (component === 'bjt') {
       conductionGlow = Math.min(1.0, bjtOutputs.ic / 12.0);
     } else if (component === 'diode') {
-      // Same floating-unit trap as the carrier speed: scale the glow off true amperes.
-      conductionGlow = Math.min(1.0, Math.abs(diodeOutputs.currentAmps) / 0.1);
+      conductionGlow = diodeDrive(diodeOutputs.currentAmps);
     } else {
       conductionGlow = Math.min(1.0, mosfetOutputs.id / 15.0);
     }
@@ -418,7 +422,9 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
       // Anode (P-type #EF4444 red) + Depletion Region (#3DD6C4 teal/violet) + Cathode (N-type #3B82F6 blue)
       const radius = 0.5;
       const totalLen = 2.4;
-      const depletionWidth = Math.max(0.06, 0.25 * diodeOutputs.depletionWidthFactor);
+      // depletionWidthFactor runs ~0.12 (hard forward) to ~9.3 (60 V reverse). Unclamped, the
+      // depletion slab grows past totalLen and the P and N slabs shrink to invisible slivers.
+      const depletionWidth = Math.min(totalLen * 0.6, Math.max(0.06, 0.25 * diodeOutputs.depletionWidthFactor));
       const slabLen = (totalLen - depletionWidth) / 2;
 
       // Anode (P-type)
@@ -603,11 +609,10 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
       if (component === 'bjt') {
         eSpeed = 0.005 + (bjtOutputs.ic / 15.0) * 0.04;
       } else if (component === 'diode') {
-        // diodeOutputs.current is a display value whose unit floats (pA -> uA -> mA), so it
-        // cannot be scaled directly. Use true amperes on a log scale: current spans 1e-12..0.5 A.
-        const decades = (Math.log10(Math.max(1e-12, Math.abs(diodeOutputs.currentAmps))) + 12) / 12;
+        // diodeOutputs.current is a display value whose unit floats (pA -> uA -> mA) and cannot
+        // be scaled directly; diodeDrive works off true amperes.
         eSpeed = diodeOutputs.operatingRegion === 'Forward Bias'
-          ? 0.004 + Math.min(1, Math.max(0, decades)) * 0.05
+          ? 0.004 + diodeDrive(diodeOutputs.currentAmps) * 0.05
           : 0.002;
       } else {
         eSpeed = 0.005 + (mosfetOutputs.id / 15.0) * 0.04;

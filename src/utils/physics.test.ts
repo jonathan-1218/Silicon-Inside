@@ -24,4 +24,14 @@ import { computeDiode, computeMOSFET } from './physics';
   assert.ok(on.id > 0, 'drain current must flow above threshold');
 }
 
+// depletionWidthFactor is NOT normalised to 0..1 — it exceeds 9 under deep reverse bias.
+// SemiconductorCanvas clamps it before using it as a mesh width; this pins the range that
+// clamp was written against.
+{
+  const fwd = computeDiode({ vf: 1.0, vr: 0, temperature: 25 });
+  const rev = computeDiode({ vf: 0, vr: 60, temperature: 25 });
+  assert.ok(fwd.depletionWidthFactor < 0.3, 'forward bias must narrow the depletion region');
+  assert.ok(rev.depletionWidthFactor > 5, 'reverse bias must widen it well past 1');
+}
+
 console.log('physics ok');

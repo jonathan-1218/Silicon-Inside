@@ -26,6 +26,7 @@ export interface BJTOutputs {
   ic: number; // milliamperes (mA)
   beta: number; // 150
   power: number; // milliwatts (mW)
+  baseWidthFactor: number; // effective base width, 1.0 at Vce=0, shrinking via the Early effect
   operatingRegion: BJTOperatingRegion;
 }
 
@@ -45,6 +46,7 @@ export interface MOSFETOutputs {
   gm: number; // Transconductance in mS
   power: number; // milliwatts (mW)
   channelWidthFactor: number; // for 3D visual inversion channel opacity/thickness
+  drainTaperFactor: number; // channel thickness at the drain end relative to the source end
   operatingRegion: MOSFETOperatingRegion;
 }
 

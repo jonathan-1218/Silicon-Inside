@@ -20,6 +20,10 @@ interface CanvasProps {
 
 const CARRIER_COUNT = 300;
 
+// Real base-width modulation over the Vce slider range is only ~14%, which is invisible on a
+// 0.2-unit base. Exaggerate it for teaching; lower the gain for a physically literal render.
+const BASE_MODULATION_GAIN = 3;
+
 // Diode current spans ~1e-12 A (leakage) to 0.5 A (clamped forward), so anything visual driven
 // by it has to be log-scaled or the whole useful range collapses to "off". Returns 0..1.
 const diodeDrive = (amps: number) =>
@@ -343,8 +347,10 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
       group.add(collectorMesh);
       regionMeshesRef.current['Collector'] = collectorMesh;
 
-      // Base (thin)
-      const baseGeo = new THREE.BoxGeometry(0.2, height, depth);
+      // Base (thin) — narrows as Vce widens the B-C depletion region into it (Early effect)
+      const baseNarrowing = Math.max(0.25, 1 - (1 - bjtOutputs.baseWidthFactor) * BASE_MODULATION_GAIN);
+      const baseWidth = 0.2 * baseNarrowing;
+      const baseGeo = new THREE.BoxGeometry(baseWidth, height, depth);
       const baseMat = createMat(0xef4444);
       const baseMesh = new THREE.Mesh(baseGeo, baseMat);
       baseMesh.position.set(0, 0, 0);
@@ -374,7 +380,7 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
       });
       const beJunctionMesh = new THREE.Mesh(beJunctionGeo, junctionMatBE);
       beJunctionMesh.rotation.y = Math.PI / 2;
-      beJunctionMesh.position.set(0.1, 0, 0);
+      beJunctionMesh.position.set(baseWidth / 2, 0, 0);
       beJunctionMesh.userData = { regionName: 'B-E Junction' };
       if (selectedRegion === 'B-E Junction') {
         junctionMatBE.opacity = 0.9;
@@ -393,7 +399,7 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
       });
       const bcJunctionMesh = new THREE.Mesh(bcJunctionGeo, junctionMatBC);
       bcJunctionMesh.rotation.y = Math.PI / 2;
-      bcJunctionMesh.position.set(-0.1, 0, 0);
+      bcJunctionMesh.position.set(-baseWidth / 2, 0, 0);
       bcJunctionMesh.userData = { regionName: 'B-C Junction' };
       if (selectedRegion === 'B-C Junction') {
         junctionMatBC.opacity = 0.9;
@@ -563,6 +569,18 @@ export const SemiconductorCanvas: React.FC<CanvasProps> = ({
         // Inversion layer is thin; map the 0..1 strength factor onto a visible thickness.
         const chanHeight = 0.02 + mosfetOutputs.channelWidthFactor * 0.1;
         const chanGeo = new THREE.BoxGeometry(1.2, chanHeight, subDepth * 0.95);
+        // Thin the +x (drain) end so the channel visibly pinches off in saturation. The inversion
+        // layer hangs off the oxide, so hold the top face flat and lift the underside instead of
+        // shrinking both ways.
+        const taperPos = chanGeo.attributes.position;
+        const chanTop = chanHeight / 2;
+        for (let i = 0; i < taperPos.count; i++) {
+          if (taperPos.getX(i) > 0) {
+            taperPos.setY(i, chanTop - (chanTop - taperPos.getY(i)) * mosfetOutputs.drainTaperFactor);
+          }
+        }
+        taperPos.needsUpdate = true;
+        chanGeo.computeVertexNormals();
         const chanMat = new THREE.MeshStandardMaterial({
           color: 0x3dd6c4,
           emissive: 0x3dd6c4,

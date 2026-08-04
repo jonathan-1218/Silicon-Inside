@@ -13,6 +13,7 @@ import {
 export const BOLTZMANN_K = 1.380649e-23; // J/K
 export const ELECTRON_CHARGE_Q = 1.60217663e-19; // C
 export const BJT_BETA = 150;
+export const BJT_VA = 60; // Early voltage (V) — sets both the Ic slope and base-width modulation
 export const DIODE_IS = 1e-12; // 1 pA saturation current
 export const DIODE_N = 1.7; // ideality factor
 export const DIODE_VBI = 0.7; // 0.7V built-in potential for silicon
@@ -23,7 +24,12 @@ export const MOSFET_LAMBDA = 0.02; // channel length modulation parameter 1/V
  * Computes NPN BJT outputs directly from physical parameters
  */
 export function computeBJT(params: BJTParameters): BJTOutputs {
-  const { ib, vce } = params; // ib in uA, vce in V
+  const { ib, vce, temperature } = params; // ib in uA, vce in V, temperature in C
+
+  // Beta climbs with temperature (~+0.5%/C) as injection efficiency and carrier lifetime improve.
+  const beta = BJT_BETA * (1 + 0.005 * (temperature - 25));
+  // Reverse leakage Icbo roughly doubles every 10 C — this is what drags a hot device out of cutoff.
+  const leakage = 0.001 * Math.pow(2, (temperature - 25) / 10); // mA
 
   // Determine operating region
   let operatingRegion: BJTOperatingRegion = 'Active';
@@ -35,18 +41,24 @@ export function computeBJT(params: BJTParameters): BJTOutputs {
     operatingRegion = 'Active';
   }
 
+  // Early effect: rising Vce widens the B-C depletion region into the base, shortening the
+  // effective base. A shorter base steepens the minority-carrier gradient, so Ic rises with Vce.
+  // Both the current slope and the visible base narrowing come from this one factor.
+  const earlyFactor = 1 + Math.max(0, vce) / BJT_VA;
+  const baseWidthFactor = 1 / earlyFactor;
+
   // Compute collector current (Ic) in milliamperes (mA)
   let ic = 0; // mA
   if (operatingRegion === 'Cutoff') {
-    ic = 0.001; // minimal leakage ~1 uA
+    ic = leakage;
   } else if (operatingRegion === 'Saturation') {
     // In saturation, Ic is restricted by low Vce
-    const activeIc = (ib * BJT_BETA) / 1000; // mA
+    const activeIc = (ib * beta) / 1000; // mA
     const satFactor = Math.max(0.01, vce / 0.2);
-    ic = activeIc * satFactor;
+    ic = activeIc * satFactor + leakage;
   } else {
-    // Active region: Ic = beta * Ib
-    ic = (ib * BJT_BETA) / 1000; // uA * 150 / 1000 = mA
+    // Active region: Ic = beta * Ib * (1 + Vce/VA)
+    ic = ((ib * beta) / 1000) * earlyFactor + leakage; // uA * beta / 1000 = mA
   }
 
   // Power = Ic (mA) * Vce (V) = mW
@@ -54,8 +66,9 @@ export function computeBJT(params: BJTParameters): BJTOutputs {
 
   return {
     ic,
-    beta: BJT_BETA,
+    beta,
     power,
+    baseWidthFactor,
     operatingRegion,
   };
 }
@@ -160,6 +173,7 @@ export function computeMOSFET(params: MOSFETParameters): MOSFETOutputs {
   let id = 0; // Drain current in mA
   let gm = 0; // Transconductance in mS
   let channelWidthFactor = 0;
+  let drainTaperFactor = 1; // 1 = uniform channel, -> 0 = pinched off at the drain end
 
   const vOverdrive = vgs - vth;
 
@@ -175,12 +189,18 @@ export function computeMOSFET(params: MOSFETParameters): MOSFETOutputs {
     id = MOSFET_KN * (vOverdrive * vds - (vds * vds) / 2);
     gm = MOSFET_KN * vds; // mS
     channelWidthFactor = Math.min(1.0, vOverdrive / 4.0);
+    // Below pinch-off the channel still thins toward the drain, since the local gate-to-channel
+    // voltage there is (vOverdrive - vds) rather than the full overdrive.
+    drainTaperFactor = Math.max(0.15, 1 - vds / Math.max(1e-6, vOverdrive));
   } else {
     // Saturation Region: Id = (Kn / 2) * vOverdrive^2 * (1 + lambda * vds)
     operatingRegion = 'Saturation';
     id = (MOSFET_KN / 2) * (vOverdrive * vOverdrive) * (1 + MOSFET_LAMBDA * vds);
     gm = MOSFET_KN * vOverdrive; // mS
     channelWidthFactor = Math.min(1.0, vOverdrive / 4.0);
+    // Past pinch-off the inversion layer vanishes at the drain; the deeper into saturation,
+    // the further the pinch-off point retreats toward the source.
+    drainTaperFactor = Math.max(0.05, vOverdrive / Math.max(1e-6, vds) * 0.15);
   }
 
   // Ensure non-negative current
@@ -195,6 +215,7 @@ export function computeMOSFET(params: MOSFETParameters): MOSFETOutputs {
     gm,
     power,
     channelWidthFactor,
+    drainTaperFactor,
     operatingRegion,
   };
 }

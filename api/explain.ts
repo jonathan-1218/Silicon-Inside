@@ -1,15 +1,4 @@
-import express from "express";
-import path from "path";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
-import dotenv from "dotenv";
-
-dotenv.config();
-
-const app = express();
-const PORT = 3000;
-
-app.use(express.json());
 
 // Initialize Google Gen AI
 const getAiClient = () => {
@@ -28,6 +17,7 @@ const getAiClient = () => {
 };
 
 // Gemini physics explanation endpoint with caching & graceful fallback
+// ponytail: per-instance in-memory cache; swap for Vercel KV if cross-instance hits matter.
 const explanationCache = new Map<string, string>();
 
 function getFallbackExplanation(
@@ -159,7 +149,7 @@ function getFallbackExplanation(
   return baseText;
 }
 
-app.post("/api/explain", async (req, res) => {
+export default async function handler(req: any, res: any) {
   try {
     const { component, parameters, outputs, operatingRegion, selectedRegion, depthLevel } = req.body;
 
@@ -241,26 +231,4 @@ CRITICAL CONSTRAINTS:
     );
     return res.json({ explanation: fallback, fallback: true });
   }
-});
-
-async function startServer() {
-  if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
-    });
-  }
-
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Silicon Inside server running on http://0.0.0.0:${PORT}`);
-  });
 }
-
-startServer();
